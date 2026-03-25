@@ -80,6 +80,7 @@ class Order(BaseModel):
     actual_delivery: Optional[str] = None
     warehouse: Optional[str] = None
     category: Optional[str] = None
+    order_type: Optional[str] = None  # "restocking" for orders placed via the Restocking tab
 
 class DemandForecast(BaseModel):
     id: str
@@ -303,6 +304,35 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+class CreateRestockingOrderRequest(BaseModel):
+    items: List[dict]   # Each item: { sku, name, quantity, unit_price }
+    warehouse: str
+    category: str
+    total_budget: float
+
+@app.post("/api/orders/restock", response_model=Order, status_code=201)
+def create_restocking_order(request: CreateRestockingOrderRequest):
+    """Create a new restocking order from the Restocking tab"""
+    from datetime import datetime, timedelta
+    now = datetime.now()
+    new_id = str(len(orders) + 1)
+    order_num = f"RST-{now.strftime('%Y%m%d%H%M%S')}"
+    new_order = {
+        "id": new_id,
+        "order_number": order_num,
+        "customer": "Internal Restock",
+        "items": request.items,
+        "status": "Processing",
+        "order_date": now.isoformat(),
+        "expected_delivery": (now + timedelta(days=14)).isoformat(),
+        "total_value": sum(i["quantity"] * i["unit_price"] for i in request.items),
+        "warehouse": request.warehouse,
+        "category": request.category,
+        "order_type": "restocking"
+    }
+    orders.append(new_order)
+    return new_order
 
 if __name__ == "__main__":
     import uvicorn
